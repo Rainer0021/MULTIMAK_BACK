@@ -40,9 +40,23 @@ class Usuarios(models.Model):
         return f"{self.nombre} {self.apellido} ({self.id_rol.rol})"
 
 
+class Licencia(models.Model):
+    id_licencia = models.AutoField(primary_key=True)
+    nombre = models.CharField(max_length=50, unique=True)
+
+    class Meta:
+        db_table = 'Licencia'
+        verbose_name = 'Licencia'
+        verbose_name_plural = 'Licencias'
+
+    def __str__(self):
+        return self.nombre
+
+
 class Operador(models.Model):
     id_operador = models.AutoField(primary_key=True, db_column='id_operador')
     usuario = models.OneToOneField('Usuarios', on_delete=models.CASCADE, db_column='id_usuario', null=True, blank=True)
+    licencias = models.ManyToManyField(Licencia, blank=True, related_name='operadores', db_table='Operador_Licencia')
     TipoLicencia = models.CharField(max_length=100, blank=True, null=True)
     fecha_vencimiento_licencia = models.DateField(blank=True, null=True)
     archivo_licencia = models.URLField(max_length=500, null=True, blank=True) # URL directa de S3

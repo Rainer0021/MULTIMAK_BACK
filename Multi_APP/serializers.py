@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from django.db import transaction
 from rest_framework import serializers
 from .models import (
-    Rol, Usuarios, Operador, Cliente, Maquinaria,
+    Rol, Usuarios, Operador, Licencia, Cliente, Maquinaria,
     Contrato, ContratoMaquinaria, HES, Factura, Mantenimiento, 
     Report, Gasto, Doc_Maquinaria, Doc_empresa
 )
@@ -288,17 +288,23 @@ class MaquinariaSerializer(serializers.ModelSerializer):
         validated_data['activo'] = True
         return super().create(validated_data)
 
+
 class OperadorSerializer(serializers.ModelSerializer):
     id_usuario = serializers.PrimaryKeyRelatedField(source='usuario', read_only=True)
     nombre = serializers.CharField(source='usuario.nombre', read_only=True)
     apellido = serializers.CharField(source='usuario.apellido', read_only=True)
     rut = serializers.CharField(source='usuario.rut', read_only=True)
     licencia_url = serializers.SerializerMethodField()
+    licencias = serializers.ListField(
+        child=serializers.CharField(),
+        write_only=True,
+        required=False
+    )
 
     class Meta:
         model = Operador
         fields = [
-            'id_operador', 'usuario', 'id_usuario', 'TipoLicencia',
+            'id_operador', 'usuario', 'id_usuario', 'licencias', 'TipoLicencia',
             'fecha_vencimiento_licencia', 'archivo_licencia', 'licencia_url',
             'nombre', 'apellido', 'rut',
         ]
@@ -309,6 +315,11 @@ class OperadorSerializer(serializers.ModelSerializer):
 
     def get_licencia_url(self, obj):
         return obj.archivo_licencia or obj.url_licencia or ''
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['licencias'] = list(instance.licencias.values_list('nombre', flat=True))
+        return data
 
     def _datos(self):
         d = self.initial_data
@@ -365,13 +376,17 @@ class OperadorSerializer(serializers.ModelSerializer):
         elif datos['password'] and not clave_es_segura(datos['password']):
             errores['password'] = MENSAJE_CLAVE_SEGURA
 
+        if creando or 'licencias' in self.initial_data or 'TipoLicencia' in self.initial_data:
+            lics_in = self.initial_data.get('licencias')
+            tipo_in = attrs.get('TipoLicencia') or self.initial_data.get('TipoLicencia')
+            tiene_licencia = bool(lics_in) or (isinstance(tipo_in, str) and bool(tipo_in.strip()))
+            if not tiene_licencia:
+                errores['TipoLicencia'] = 'Selecciona al menos un tipo de licencia.'
 
-        campos_licencia = (
-            ('TipoLicencia', 'Selecciona al menos un tipo de licencia.'),
+        for campo, mensaje in (
             ('fecha_vencimiento_licencia', 'Ingresa la fecha de vencimiento de la licencia.'),
             ('archivo_licencia', 'Adjunta el documento de la licencia.'),
-        )
-        for campo, mensaje in campos_licencia:
+        ):
             if creando or campo in attrs:
                 valor = attrs.get(campo)
                 if valor is None or (isinstance(valor, str) and not valor.strip()):
@@ -381,10 +396,21 @@ class OperadorSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(errores)
         return attrs
 
+    def _sincronizar_licencias(self, operador, lista_nombres):
+        if lista_nombres is not None:
+            objs = [
+                Licencia.objects.get_or_create(nombre=n.strip())[0]
+                for n in lista_nombres if str(n).strip()
+            ]
+            operador.licencias.set(objs)
+            operador.TipoLicencia = ', '.join(o.nombre for o in objs)
+            operador.save(update_fields=['TipoLicencia'])
+
     @transaction.atomic
     def create(self, validated_data):
         datos = self._datos()
         validated_data.pop('usuario', None)
+        licencias_list = validated_data.pop('licencias', None)
         rol_op, _ = Rol.objects.get_or_create(rol='Operador')
 
         usuario = self._usuario_por_rut(datos['rut'])
@@ -406,15 +432,19 @@ class OperadorSerializer(serializers.ModelSerializer):
                 setattr(operador, campo, valor)
             operador.activo = True
             operador.save()
+            self._sincronizar_licencias(operador, licencias_list)
             return operador
 
         validated_data['usuario'] = usuario
-        return super().create(validated_data)
+        operador = super().create(validated_data)
+        self._sincronizar_licencias(operador, licencias_list)
+        return operador
 
     @transaction.atomic
     def update(self, instance, validated_data):
         datos = self._datos()
         validated_data.pop('usuario', None)
+        licencias_list = validated_data.pop('licencias', None)
         usuario = instance.usuario
         if usuario:
             if datos['nombre']:
@@ -427,7 +457,9 @@ class OperadorSerializer(serializers.ModelSerializer):
                 usuario.set_password(datos['password'])
                 usuario.debe_cambiar_clave = True  
             usuario.save()
-        return super().update(instance, validated_data)
+        instance = super().update(instance, validated_data)
+        self._sincronizar_licencias(instance, licencias_list)
+        return instance
 
 
 class MantenimientoSerializer(serializers.ModelSerializer):

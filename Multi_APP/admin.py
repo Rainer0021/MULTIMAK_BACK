@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.conf import settings
 from django.contrib.auth.hashers import identify_hasher
 from .models import (
-    Rol, Usuarios, Operador, Cliente, Maquinaria, 
+    Rol, Usuarios, Operador, Licencia, Cliente, Maquinaria, 
     Contrato, HES, Factura, Mantenimiento, Report, 
     Gasto, Doc_Maquinaria, Doc_empresa, ContratoMaquinaria
 )
@@ -30,6 +30,10 @@ class UsuariosAdmin(admin.ModelAdmin):
 @admin.register(Operador)
 class OperadorAdmin(admin.ModelAdmin):
     list_display = ('id_operador', 'usuario', 'TipoLicencia', 'activo')
+
+@admin.register(Licencia)
+class LicenciaAdmin(admin.ModelAdmin):
+    list_display = ('id_licencia', 'nombre')
 
 @admin.register(Cliente)
 class ClienteAdmin(admin.ModelAdmin):
