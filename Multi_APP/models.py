@@ -166,6 +166,7 @@ class Factura(models.Model):
     iva = models.IntegerField()
     monto_total = models.IntegerField()
     estado_pago = models.CharField(max_length=255, default='EMITIDA')
+    url_archivo = models.URLField(max_length=500, blank=True, null=True)
     activo = models.BooleanField(default=True)
 
     class Meta:
